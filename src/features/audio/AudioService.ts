@@ -1,114 +1,101 @@
 export type AudioMetrics = {
-  rms: number; // overall energy
-  bass: number; // low freq energy (0..1)
-  mid: number; // mid freq energy (0..1)
-  treble: number; // high freq energy (0..1)
-  spectrum: Uint8Array; // raw FFT bins (0..255)
-  waveform: Uint8Array; // time domain (0..255)
+  rms: number;
+  bass: number;
+  mid: number;
+  treble: number;
+  spectrum: Uint8Array<ArrayBuffer>;
+  waveform: Uint8Array<ArrayBuffer>;
 };
-
-declare global {
-  interface Window {
-    webkitAudioContext?: typeof AudioContext;
-  }
-}
-export {};
 
 export class AudioService {
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
-  private source: MediaElementAudioSourceNode | null = null;
-
   private audioEl: HTMLAudioElement | null = null;
 
-  private spectrum!: Uint8Array<ArrayBuffer>;
-  private waveform!: Uint8Array<ArrayBuffer>;
+  private spectrum: Uint8Array<ArrayBuffer> = new Uint8Array(
+    new ArrayBuffer(0),
+  );
+  private waveform: Uint8Array<ArrayBuffer> = new Uint8Array(
+    new ArrayBuffer(0),
+  );
 
-  private smoothedBass = 0;
-  private smoothedRms = 0;
-
-  // volume slider
-  private gain: GainNode | null = null;
-
-  setVolume(v: number) {
-    const vol = Math.min(1, Math.max(0, v));
-
-    if (this.audioEl) this.audioEl.volume = vol;
-    if (this.gain) this.gain.gain.value = vol;
-  }
-
-  getVolume() {
-    return this.audioEl?.volume ?? this.gain?.gain.value ?? 1;
-  }
-
-  isReady() {
-    return !!(this.ctx && this.analyser && this.audioEl);
-  }
+  private ready = false;
 
   async loadFile(file: File) {
     this.dispose();
 
     const url = URL.createObjectURL(file);
     const audioEl = new Audio(url);
-    audioEl.volume = 1.0;
     audioEl.crossOrigin = "anonymous";
-    audioEl.loop = false;
+    audioEl.preload = "auto";
+    audioEl.volume = 1.0;
 
-    const AudioContextCtor = window.AudioContext ?? window.webkitAudioContext;
-    if (!AudioContextCtor)
-      throw new Error("Web Audio API not supported in this browser.");
-
-    const ctx = new AudioContextCtor();
+    const ctx = new AudioContext();
+    const src = ctx.createMediaElementSource(audioEl);
 
     const analyser = ctx.createAnalyser();
-    const gain = ctx.createGain();
-    gain.gain.value = 1.0;
-
     analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.75;
+    analyser.minDecibels = -85;
+    analyser.maxDecibels = -20;
 
-    const source = ctx.createMediaElementSource(audioEl);
-    source.connect(analyser);
-    analyser.connect(gain);
-    gain.connect(ctx.destination);
+    src.connect(analyser);
+    analyser.connect(ctx.destination);
 
     this.ctx = ctx;
     this.analyser = analyser;
-    this.source = source;
     this.audioEl = audioEl;
 
+    //allocate with ArrayBuffer so TS type is Uint8Array<ArrayBuffer>
     this.spectrum = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     this.waveform = new Uint8Array(new ArrayBuffer(analyser.fftSize));
 
-    await new Promise<void>((resolve) => {
-      audioEl.addEventListener("loadedmetadata", () => resolve(), {
-        once: true,
-      });
-    });
+    this.ready = true;
   }
 
-  async play() {
-    if (!this.ctx || !this.audioEl) return;
-    if (this.ctx.state === "suspended") await this.ctx.resume();
-    await this.audioEl.play();
+  isReady() {
+    return this.ready && !!this.audioEl && !!this.analyser;
   }
 
-  pause() {
-    this.audioEl?.pause();
+  async toggle() {
+    if (!this.audioEl || !this.ctx) return;
+
+    if (this.ctx.state === "suspended") {
+      await this.ctx.resume();
+    }
+
+    if (this.audioEl.paused) await this.audioEl.play();
+    else this.audioEl.pause();
   }
 
-  toggle() {
+  isPlaying() {
+    return !!this.audioEl && !this.audioEl.paused;
+  }
+
+  setVolume(v: number) {
     if (!this.audioEl) return;
-    if (this.audioEl.paused) return this.play();
-    this.pause();
+    const vol = Math.min(1, Math.max(0, v));
+    this.audioEl.volume = vol;
   }
 
-  getTime() {
-    return this.audioEl?.currentTime ?? 0;
+  getVolume() {
+    return this.audioEl?.volume ?? 1;
   }
 
   getDuration() {
-    return this.audioEl?.duration ?? 0;
+    const d = this.audioEl?.duration ?? 0;
+    return Number.isFinite(d) ? d : 0;
+  }
+
+  getCurrentTime() {
+    return this.audioEl?.currentTime ?? 0;
+  }
+
+  setCurrentTime(seconds: number) {
+    if (!this.audioEl) return;
+    const d = this.getDuration();
+    const t = Math.min(Math.max(0, seconds), d || seconds);
+    this.audioEl.currentTime = t;
   }
 
   getMetrics(): AudioMetrics {
@@ -118,34 +105,29 @@ export class AudioService {
         bass: 0,
         mid: 0,
         treble: 0,
-        spectrum: new Uint8Array(),
-        waveform: new Uint8Array(),
+        spectrum: this.spectrum,
+        waveform: this.waveform,
       };
     }
 
     this.analyser.getByteFrequencyData(this.spectrum);
     this.analyser.getByteTimeDomainData(this.waveform);
 
-    // RMS from waveform data (normalized to 0..1); more stable than spectrum sum for energy.
-    let sumSq = 0;
+    // RMS from waveform
+    let sum = 0;
     for (let i = 0; i < this.waveform.length; i++) {
-      const v = (this.waveform[i] - 128) / 128; // -1..1
-      sumSq += v * v;
+      const v = (this.waveform[i] - 128) / 128;
+      sum += v * v;
     }
-    const rms = Math.sqrt(sumSq / this.waveform.length); // 0..~1
+    const rms = Math.sqrt(sum / this.waveform.length);
 
-    // band energies from spectrum (normalized)
-    const bass = this.bandEnergy(20, 140);
-    const mid = this.bandEnergy(140, 2000);
+    const bass = this.bandEnergy(40, 180);
+    const mid = this.bandEnergy(180, 2000);
     const treble = this.bandEnergy(3000, 9000);
 
-    // light smoothing (separate from analyser smoothing)
-    this.smoothedBass = this.lerp(this.smoothedBass, bass, 0.2);
-    this.smoothedRms = this.lerp(this.smoothedRms, rms, 0.2);
-
     return {
-      rms: this.smoothedRms,
-      bass: this.smoothedBass,
+      rms,
+      bass,
       mid,
       treble,
       spectrum: this.spectrum,
@@ -153,45 +135,43 @@ export class AudioService {
     };
   }
 
-  private bandEnergy(freqLo: number, freqHi: number) {
-    if (!this.analyser) return 0;
+  private bandEnergy(lowHz: number, highHz: number) {
+    if (!this.analyser || this.spectrum.length === 0) return 0;
 
-    const nyquist = (this.ctx?.sampleRate ?? 44100) / 2;
-    const binCount = this.analyser.frequencyBinCount;
+    const nyquist = (this.ctx?.sampleRate ?? 48000) / 2;
+    const low = Math.floor((lowHz / nyquist) * this.spectrum.length);
+    const high = Math.floor((highHz / nyquist) * this.spectrum.length);
 
-    const loBin = Math.max(0, Math.floor((freqLo / nyquist) * binCount));
-    const hiBin = Math.min(
-      binCount - 1,
-      Math.ceil((freqHi / nyquist) * binCount),
-    );
+    const a = Math.max(0, Math.min(this.spectrum.length - 1, low));
+    const b = Math.max(0, Math.min(this.spectrum.length - 1, high));
+
+    if (b <= a) return 0;
 
     let sum = 0;
-    for (let i = loBin; i <= hiBin; i++) sum += this.spectrum[i];
-    const avg = sum / Math.max(1, hiBin - loBin + 1);
+    for (let i = a; i <= b; i++) sum += this.spectrum[i];
+    const avg = sum / (b - a + 1);
 
-    return avg / 255; // 0..1
-  }
-
-  private lerp(a: number, b: number, t: number) {
-    return a + (b - a) * t;
+    return avg / 255;
   }
 
   dispose() {
+    this.ready = false;
+
     if (this.audioEl) {
       this.audioEl.pause();
       this.audioEl.src = "";
       this.audioEl.load();
     }
-    this.source?.disconnect();
+
     this.analyser?.disconnect();
-    this.gain?.disconnect();
-
-    this.ctx?.close().catch(() => {});
-
-    this.ctx = null;
     this.analyser = null;
-    this.source = null;
+
+    this.ctx?.close();
+    this.ctx = null;
+
     this.audioEl = null;
-    this.gain = null;
+
+    this.spectrum = new Uint8Array(new ArrayBuffer(0));
+    this.waveform = new Uint8Array(new ArrayBuffer(0));
   }
 }

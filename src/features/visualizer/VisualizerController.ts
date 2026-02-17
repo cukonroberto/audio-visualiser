@@ -1,10 +1,10 @@
 import { AudioService } from "../audio/AudioService";
-import { BeatDetector } from "./BeatDetector";
 import type { SceneHandles } from "../scene/ThreeScene";
+import { BeatDetector } from "./BeatDetector";
 
 export class VisualizerController {
-  private beat: BeatDetector;
-  private raf = 0;
+  private raf: number | null = null;
+  private beat = new BeatDetector();
 
   private audio: AudioService;
   private scene: SceneHandles;
@@ -12,8 +12,8 @@ export class VisualizerController {
   constructor(audio: AudioService, scene: SceneHandles) {
     this.audio = audio;
     this.scene = scene;
-    this.beat = new BeatDetector(120, 1.55, 0.03);
   }
+
   start() {
     const loop = () => {
       const now = performance.now();
@@ -26,6 +26,7 @@ export class VisualizerController {
 
         this.scene.setEnergy(m.rms, m.bass, m.mid, m.treble);
         this.scene.setSpectrum(m.spectrum);
+        this.scene.setWaveform(m.waveform);
       }
 
       this.raf = requestAnimationFrame(loop);
@@ -35,6 +36,7 @@ export class VisualizerController {
   }
 
   stop() {
-    cancelAnimationFrame(this.raf);
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = null;
   }
 }
