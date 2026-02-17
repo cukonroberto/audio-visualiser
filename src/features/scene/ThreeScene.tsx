@@ -6,6 +6,9 @@ export type SceneHandles = {
   setSpherePulse: (v: number) => void;
   setEnergy: (rms: number, bass: number, mid: number, treble: number) => void;
   setSpectrum: (spectrum: Uint8Array) => void;
+
+  setSphereColor: (hex: string) => void;
+  setRingColor: (hex: string) => void;
 };
 
 type Props = {
@@ -18,6 +21,9 @@ export function ThreeScene({ onReady }: Props) {
   useEffect(() => {
     const mount = mountRef.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.domElement.style.display = "block";
+    renderer.domElement.style.touchAction = "none";
+
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     mount.appendChild(renderer.domElement);
@@ -36,6 +42,24 @@ export function ThreeScene({ onReady }: Props) {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
+
+    controls.minDistance = 4.5;
+    controls.maxDistance = 25;
+
+    controls.minPolarAngle = Math.PI * 0.15;
+    controls.maxPolarAngle = Math.PI * 0.85;
+
+    controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.PAN,
+    };
+
+    controls.enableZoom = true;
+    controls.zoomSpeed = 0.8;
+
+    controls.enablePan = true;
+    controls.panSpeed = 0.8;
 
     const roomGeo = new THREE.BoxGeometry(18, 10, 18);
     const roomMat = new THREE.MeshBasicMaterial({
@@ -144,6 +168,13 @@ export function ThreeScene({ onReady }: Props) {
       setSpectrum: (s) => {
         spectrumRef = s;
       },
+
+      setSphereColor: (hex) => {
+        sphereMat.color.set(hex);
+      },
+      setRingColor: (hex) => {
+        ringMat.color.set(hex);
+      },
     };
 
     onReady?.(handles);
@@ -238,7 +269,27 @@ export function ThreeScene({ onReady }: Props) {
   return (
     <div
       ref={mountRef}
-      style={{ width: "100%", height: "100%", position: "absolute", inset: 0 }}
+      style={{
+        width: "100%",
+        height: "100%",
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        userSelect: "none",
+        touchAction: "none",
+      }}
+      onMouseDown={(e) => {
+        // prevent middle-mouse autoscroll icon
+        if (e.button === 1) e.preventDefault();
+      }}
+      onAuxClick={(e) => {
+        // prevent middle click default action in some browsers
+        e.preventDefault();
+      }}
+      onContextMenu={(e) => {
+        // prevent right-click context menu
+        e.preventDefault();
+      }}
     />
   );
 }

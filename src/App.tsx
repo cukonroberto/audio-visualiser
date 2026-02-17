@@ -12,6 +12,12 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [fileName, setFileName] = useState("");
 
+  // UI Update 1: Add state for volume and colors
+  const [volume, setVolume] = useState(1);
+
+  const [sphereColor, setSphereColor] = useState("#8fb7ff");
+  const [ringColor, setRingColor] = useState("#4fffd1");
+
   // Start/stop controller whenever handles change (StrictMode safe)
   useEffect(() => {
     if (!handles) return;
@@ -35,6 +41,7 @@ export default function App() {
     setReady(false);
 
     await audio.loadFile(file);
+    audio.setVolume(volume);
     setReady(true);
   };
 
@@ -42,6 +49,21 @@ export default function App() {
     if (!ready) return;
     await audio.toggle();
     setPlaying((p) => !p);
+  };
+
+  const onVolume = (v: number) => {
+    setVolume(v);
+    audio.setVolume(v);
+  };
+
+  const onSphereColor = (c: string) => {
+    setSphereColor(c);
+    handles?.setSphereColor(c);
+  };
+
+  const onRingColor = (c: string) => {
+    setRingColor(c);
+    handles?.setRingColor(c);
   };
 
   return (
@@ -95,6 +117,61 @@ export default function App() {
         >
           {playing ? "Pause" : "Play"}
         </button>
+
+        <div style={{ marginTop: 12, fontSize: 12, opacity: 0.85 }}>Volume</div>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={volume}
+          onChange={(e) => onVolume(parseFloat(e.target.value))}
+          style={{ width: "100%" }}
+        />
+        <div style={{ fontSize: 12, opacity: 0.65 }}>
+          {Math.round(volume * 100)}%
+        </div>
+
+        <div
+          style={{
+            marginTop: 12,
+            display: "flex",
+            gap: 12,
+            alignItems: "center",
+          }}
+        >
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 12, opacity: 0.85 }}>Sphere</div>
+            <input
+              type="color"
+              value={sphereColor}
+              onChange={(e) => onSphereColor(e.target.value)}
+              style={{
+                width: "100%",
+                height: 34,
+                padding: 0,
+                border: "none",
+                background: "transparent",
+              }}
+            />
+          </div>
+
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 12, opacity: 0.85 }}>Ring</div>
+            <input
+              type="color"
+              value={ringColor}
+              onChange={(e) => onRingColor(e.target.value)}
+              style={{
+                width: "100%",
+                height: 34,
+                padding: 0,
+                border: "none",
+                background: "transparent",
+              }}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

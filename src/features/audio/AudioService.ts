@@ -27,6 +27,20 @@ export class AudioService {
   private smoothedBass = 0;
   private smoothedRms = 0;
 
+  // volume slider
+  private gain: GainNode | null = null;
+
+  setVolume(v: number) {
+    const vol = Math.min(1, Math.max(0, v));
+
+    if (this.audioEl) this.audioEl.volume = vol;
+    if (this.gain) this.gain.gain.value = vol;
+  }
+
+  getVolume() {
+    return this.audioEl?.volume ?? this.gain?.gain.value ?? 1;
+  }
+
   isReady() {
     return !!(this.ctx && this.analyser && this.audioEl);
   }
@@ -36,6 +50,7 @@ export class AudioService {
 
     const url = URL.createObjectURL(file);
     const audioEl = new Audio(url);
+    audioEl.volume = 1.0;
     audioEl.crossOrigin = "anonymous";
     audioEl.loop = false;
 
@@ -46,12 +61,16 @@ export class AudioService {
     const ctx = new AudioContextCtor();
 
     const analyser = ctx.createAnalyser();
+    const gain = ctx.createGain();
+    gain.gain.value = 1.0;
+
     analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.75;
 
     const source = ctx.createMediaElementSource(audioEl);
     source.connect(analyser);
-    analyser.connect(ctx.destination);
+    analyser.connect(gain);
+    gain.connect(ctx.destination);
 
     this.ctx = ctx;
     this.analyser = analyser;
@@ -165,6 +184,7 @@ export class AudioService {
     }
     this.source?.disconnect();
     this.analyser?.disconnect();
+    this.gain?.disconnect();
 
     this.ctx?.close().catch(() => {});
 
@@ -172,5 +192,6 @@ export class AudioService {
     this.analyser = null;
     this.source = null;
     this.audioEl = null;
+    this.gain = null;
   }
 }
